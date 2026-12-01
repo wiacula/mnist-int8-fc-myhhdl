@@ -116,7 +116,7 @@ class GeneratedRtlTests(unittest.TestCase):
         try:
             os.chdir(self.rtl_path.parent)
             cosimulation = Cosimulation(
-                f"vvp -m {VPI_PATH} {self.vvp_path}",
+                f"vvp -m {VPI_PATH} {self.vvp_path.name}",
                 clk=clk,
                 reset=reset,
                 input_data=input_data,
