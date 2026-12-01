@@ -6,11 +6,13 @@ MNIST-12-int8 model using Python/MyHDL.
 ## Repository layout
 
 - `mnist_fc/` contains the Python reference, MyHDL design, and RTL converter.
-- `models/` contains the float and quantized ONNX models.
+- `models/` contains the float model for accuracy comparison and the int8 model
+  used as the source of quantized weights and scales.
 - `tests/` contains Python tests, the RTL testbench, and its Docker image.
 - `scripts/` contains the test runner and Vivado project/synthesis scripts.
 - `docs/` and `reports/` contain the project plan and implementation reports.
-- `vivado_project/` contains the serial design's Vivado project and sources.
+- `vivado_project/` contains the Vivado project and checked-in RTL for P=1, P=2,
+  and P=5; the default top is P=1.
 - `build/` is generated output and is not tracked by Git.
 
 ## Setup
@@ -99,16 +101,21 @@ the relevant RTL and memory file(s) together when moving a design into Vivado.
 The synchronous ROMs are initialized with `$readmemh` and marked for block-RAM
 inference.
 
-The Vivado project for the serial P=1 design is
-`vivado_project/mnist_fc.xpr`. It targets `xc7z020clg400-1` and includes its
-generated Verilog and memory files. It specifies the FPGA part only, with no
-board preset or pin constraints. To regenerate the source and create or update
-the project from the repository root:
+The Vivado project is `vivado_project/mnist_fc.xpr`. It targets
+`xc7z020clg400-1`, includes all three generated RTL variants and their memory
+files, and uses the serial P=1 design as its default top. It specifies the FPGA
+part only, with no board preset or pin constraints. To regenerate all sources
+and create or update the project from the repository root:
 
 ```bash
-python -m mnist_fc.convert_fc --output-dir vivado_project/src
+python -m mnist_fc.convert_fc --output-dir vivado_project/src --parallel-macs 1
+python -m mnist_fc.convert_fc --output-dir vivado_project/src --parallel-macs 2
+python -m mnist_fc.convert_fc --output-dir vivado_project/src --parallel-macs 5
 vivado -mode batch -source scripts/create_vivado_project.tcl
 ```
+
+To synthesize P=2 or P=5 from the project, change the top module to
+`mnist_fc_parallel2` or `mnist_fc_parallel5`, respectively.
 
 For batch synthesis targeting the device specified in the project plan
 (`xc7z020clg400-1`), run the default serial version with:
