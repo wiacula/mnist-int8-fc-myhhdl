@@ -105,7 +105,8 @@ Zaimplementowano warianty rozwijane po wyjściach:
 - P=2 MAC, liczące dwa wyjścia równolegle.
 - P=5 MAC, liczące pięć wyjść równolegle.
 
-Pozostaje wykonać syntezę i timing P=5 oraz porównać jego koszt z P=1 i P=2.
+Wariant P=5 został zsyntetyzowany i zaimplementowany; porownywalne wyniki
+P=1/P=2/P=5 sa w raporcie implementacji.
 
 Dla każdej liczby MAC-ów zmierzyć:
 
@@ -122,9 +123,14 @@ Przygotować tabelę:
 
 | Wersja | MAC | II | Taktów/obraz | LUT | DSP | BRAM | Zgodność |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Pojedynczy MAC | 1 | 1 | 2600 obliczeń + 256 wejść | TBD | TBD | TBD | PASS |
-| P=2 | 2 | 1 | 1305 obliczeń/emisji + 256 wejść | Zob. raport | Zob. raport | Zob. raport | PASS |
-| P=5 | 5 | 1 | 528 obliczeń/emisji + 256 wejść | TBD | TBD | TBD | PASS |
+| Pojedynczy MAC | 1 | 1 | 2600 + 256 | 1053 | 5 | 3 RAMB18E1 | PASS |
+| P=2 | 2 | 1 | 1305 + 256 | 2069 | 10 | 1 RAMB36E1 + 1 RAMB18E1 | PASS |
+| P=5 | 5 | 1 | 528 + 256 | 4908 | 25 | 3 RAMB18E1 | PASS |
+
+Wyniki syntezy i timingu porownano w tej samej wersji Vivado 2024.1. Przy
+45 ns timing zamyka sie dla wszystkich wariantow; przy 40 ns tylko P=1 zamyka
+timing. WNS przy 45 ns wynosi 2.105 ns (P=1), 0.426 ns (P=2) i 0.858 ns
+(P=5).
 
 Dodać wykresy lub krótki rozdział opisujący:
 
@@ -155,14 +161,14 @@ Dodać wykresy lub krótki rozdział opisujący:
 - Przygotowano testy ONNX i MyHDL.
 - Wygenerowano Verilog.
 - Wszystkie obecne testy Python/MyHDL przechodzą.
-- Testy ko-symulacji aktualnego RTL dla P=1 i P=2 przechodzą w Icarus Verilog
+- Testy ko-symulacji aktualnego RTL dla P=1, P=2 i P=5 przechodzą w Icarus Verilog
   12.0 z MyHDL 0.11.52. Dla wejścia zerowego, maksymalnego i losowego wszystkie
   bajty wyjścia zgadzają się bit w bit z wzorcem Pythonowym; sprawdzono też
   zatrzymanie odbioru wyników.
 - Wariant P=5 został dodany w MyHDL. Testy obejmują wejścia zerowe,
   maksymalne i losowe, backpressure oraz konwersję do RTL z 40-bitowym ROM-em
   wag. Symulacja MyHDL i RTL co-simulation w Icarus potwierdzają zgodność
-  bitową; synteza i timing Vivado dla P=5 są do wykonania.
+  bitową; synteza i timing Vivado są wykonane i zestawione z P=1/P=2.
 - Oficjalny zbiór testowy MNIST `t10k` (10 000 obrazów) pobrano i
   zweryfikowano sumami MD5. Referencja warstwy zgadza się bit w bit z modelem
   int8 na wszystkich obrazach. Symulacje cyklowe MyHDL P=1, P=2 i P=5
@@ -175,21 +181,14 @@ Dodać wykresy lub krótki rozdział opisujący:
 - ROM wag rozdzielono na dwa banki i zmieniono ich inicjalizację na pliki
   `$readmemh`. Ponowna synteza Vivado potwierdziła dwa banki wag w BRAM oraz
   osobną BRAM dla bufora wejściowego: 3 x RAMB18E1 łącznie.
-- Syntezę P=1/P=2 i sweep routingu/timingu 10, 29, 30, 35, 40 i 45 ns
-  wykonano w Vivado 2026.2 dla aktualnego RTL.
-- Przy 45 ns oba warianty spełniają podstawowe kryterium zamknięcia timingu
-  WNS >= 0 ns i TNS = 0: P=1 ma WNS 1.108 ns, a P=2 ma WNS 0.596 ns.
-  Przy 40 ns (25 MHz) timing nadal nie jest zamknięty. Zapas 5 ns nie jest
-  wymagany, ale też nie został osiągnięty.
+- Wspólną syntezę oraz routed timing P=1/P=2/P=5 wykonano w Vivado 2024.1
+  dla `xc7z020clg400-1`. Przy 45 ns wszystkie trzy warianty zamykają timing;
+  przy 40 ns tylko P=1.
 - Rejestr po requantyzacji poprawił WNS przy 40 ns o około 13 ns względem
   poprzedniej wersji, bez zmiany liczby cykli.
 
 Następny krok:
 
-1. Wykonać syntezę P=5; sprawdzić mapowanie ROM-u wag do BRAM oraz zapisać LUT,
-   FF, DSP i BRAM.
-2. Wykonać routed timing P=5 i uzupełnić porównanie zasobów, taktów i timingów
-   dla P=1, P=2 i P=5.
-3. Sprawdzić z prowadzącym wymagany zegar, zapas timingowy, testbench RTL i
+1. Sprawdzić z prowadzącym wymagany zegar, zapas timingowy, testbench RTL i
    zakres wariantów do prezentacji.
-4. Przygotować diagram blokowy/FSM, raport końcowy i prezentację.
+2. Przygotować diagram blokowy/FSM, raport końcowy i prezentację.

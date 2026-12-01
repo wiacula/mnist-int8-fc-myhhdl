@@ -70,11 +70,10 @@ match the ONNX model and Python reference byte-for-byte on all 11 selected
 vectors (ten evenly spaced examples plus sample 4951). These cycle simulations
 are not a full hardware or RTL evaluation of all 10,000 images.
 
-Vivado synthesis and the routed timing sweep were rerun for P=1 and P=2 with
-the float32-compatible requantizer. Both designs meet the standard timing
-closure criterion (WNS >= 0 ns, TNS = 0) at a 45 ns period (22.222 MHz); at
-40 ns (25 MHz), timing is not closed. The remaining slack at 45 ns is 1.108 ns
-for P=1 and 0.596 ns for P=2. P=5 has not yet been synthesized or routed. See the
+P=1, P=2, and P=5 were synthesized and routed in Vivado 2024.1 for
+`xc7z020clg400-1`. All three meet timing at 45 ns (22.222 MHz); at 40 ns
+(25 MHz), only P=1 meets timing. At 45 ns, WNS is 2.105 ns for P=1, 0.426 ns
+for P=2, and 0.858 ns for P=5. See the
 [timing and implementation results](reports/parallel_implementation_results.md).
 
 Generate Verilog with:
@@ -134,15 +133,15 @@ vivado -mode batch -source scripts/vivado_synth.tcl \
 ```
 
 For a routed timing analysis, provide a clock period in nanoseconds. The
-project has no fixed clock requirement. The latest sweep covers periods from
-10 ns to 40 ns, but neither implementation meets timing at any tested point.
-Do not treat 25 MHz (40 ns) as a supported clock target. See the
+project has no fixed clock requirement. In the comparable Vivado 2024.1 runs,
+all variants meet timing at 45 ns, while only P=1 meets timing at 40 ns.
+Older P=1/P=2 timing sweep reports are also available. See the
 [timing and implementation results](reports/parallel_implementation_results.md)
-for the reports and results. For example, analyze the serial version at 25 MHz:
+for details. For example, analyze the serial version at 25 MHz:
 
 ```bash
 vivado -mode batch -source scripts/vivado_timing.tcl \
-  -tclargs build/mnist_fc_serial.v reports/vivado_timing_serial_40ns.rpt mnist_fc_serial 40.0
+  -tclargs build/mnist_fc_serial.v reports/vivado_timing_serial_40ns_2024.1.rpt mnist_fc_serial 40.0
 ```
 
 Run the same script for each architecture and period being compared. The timing
