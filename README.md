@@ -135,8 +135,7 @@ vivado -mode batch -source scripts/vivado_synth.tcl \
 For a routed timing analysis, provide a clock period in nanoseconds. The
 project has no fixed clock requirement. In the comparable Vivado 2024.1 runs,
 all variants meet timing at 45 ns, while only P=1 meets timing at 40 ns.
-Older P=1/P=2 timing sweep reports are also available. See the
-[timing and implementation results](reports/parallel_implementation_results.md)
+See the [timing and implementation results](reports/parallel_implementation_results.md)
 for details. For example, analyze the serial version at 25 MHz:
 
 ```bash

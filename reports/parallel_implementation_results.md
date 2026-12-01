@@ -1,10 +1,8 @@
 # Wyniki syntezy i timingu
 
-Starsze raporty P=1/P=2 nizej wygenerowano w Vivado 2026.2. Dnia 1 grudnia
-2026 wszystkie warianty P=1/P=2/P=5 ponownie zsyntezowano i zaimplementowano
+Wszystkie warianty P=1/P=2/P=5 ponownie zsyntezowano i zaimplementowano
 w Vivado 2024.1, aby otrzymac porownywalne wyniki. Cel: `xc7z020clg400-1`.
-Najnowsze wspolne wyniki 2024.1 sa zestawione ponizej; starsze raporty 2026.2
-zachowano jako archiwalny sweep.
+Wyniki sa zestawione ponizej.
 
 ## Porownanie P=1/P=2/P=5 w Vivado 2024.1
 
@@ -58,73 +56,6 @@ Pomiar nie obejmuje resetu ani dodatkowych taktow wynikajacych z backpressure.
 P=5: testy MyHDL przechodza dla wektorow zerowych, maksymalnych i losowych,
 takze przy backpressure. RTL co-simulation i synteza/routed timing P=5
 przechodza.
-
-## Archiwalne wyniki syntezy Vivado 2026.2
-
-Oba warianty zsyntetyzowano dla tego samego ukladu.
-
-| Wariant | LUT | FF | DSP48E1 | BRAM |
-|---|---:|---:|---:|---|
-| P=1 | 1163 | 72 | 5 | 3 RAMB18E1 |
-| P=2 | 2299 | 121 | 10 | 1 RAMB36E1 + 1 RAMB18E1 |
-
-Raport P=1: [vivado_utilization_7020.rpt](./vivado_utilization_7020.rpt).
-
-Raport P=2: [vivado_utilization_parallel2.rpt](./vivado_utilization_parallel2.rpt).
-
-Synteza potwierdza mapowanie pamieci wag i bufora wejsciowego do BRAM.
-
-## Archiwalny sweep timingu Vivado 2026.2
-
-Oba warianty zaimplementowano dla `xc7z020clg400-1`. Wykonano sweep okresow
-10, 29, 30, 35, 40 i 45 ns. Podstawowe kryterium zamkniecia timingu to
-WNS >= 0 ns i TNS = 0 ns; dodatkowy zapas 5 ns nie jest wymagany.
-**Oba warianty spelniaja podstawowe kryterium przy 45 ns (22.222 MHz)**.
-Przy 40 ns (25 MHz) timing nadal nie jest zamkniety. Przy 45 ns zapas wynosi
-1.108 ns dla P=1 i 0.596 ns dla P=2, czyli nie ma dodatkowego zapasu 5 ns.
-
-| Okres | Czestotliwosc | P=1 WNS | P=1 TNS | P=2 WNS | P=2 TNS | Kryterium |
-|---:|---:|---:|---:|---:|---:|:---:|
-| 10 ns | 100 MHz | -31.209 ns | -706.390 ns | -31.213 ns | -1375.367 ns | FAIL |
-| 29 ns | 34.483 MHz | -11.840 ns | -184.556 ns | -11.901 ns | -362.845 ns | FAIL |
-| 30 ns | 33.333 MHz | -10.745 ns | -166.336 ns | -10.942 ns | -337.749 ns | FAIL |
-| 35 ns | 28.571 MHz | -5.977 ns | -92.388 ns | -6.088 ns | -182.393 ns | FAIL |
-| 40 ns | 25 MHz | -1.724 ns | -22.266 ns | -2.297 ns | -56.001 ns | FAIL |
-| 45 ns | 22.222 MHz | 1.108 ns | 0.000 ns | 0.596 ns | 0.000 ns | PASS |
-
-Przy 45 ns krytyczna sciezka prowadzi z akumulatora do rejestru posredniego
-requantyzacji. Opoznienie sciezki wynosi 43.820 ns dla P=1 (62 poziomy logiki)
-i 44.403 ns dla P=2 (61 poziomow). Rejestr posredni poprawil WNS przy 40 ns
-o ok. 13 ns wzgledem poprzedniej wersji, bez dodatkowych cykli.
-
-Zasoby po trasowaniu przy okresie 45 ns:
-
-| Wariant | LUT | FF | DSP48E1 | BRAM |
-|---|---:|---:|---:|---|
-| P=1 | 1072 | 72 | 5 | 3 RAMB18E1 |
-| P=2 | 2164 | 121 | 10 | 1 RAMB36E1 + 1 RAMB18E1 |
-
-Przy okresie 45 ns teoretyczna przepustowosc, bez resetu i backpressure, wynosi
-ok. 7 781 obrazow/s dla P=1 (2856 taktow na obraz) i 14 236 obrazow/s dla P=2
-(1561 taktow na obraz). To wyliczenie dotyczy samego bloku RTL, nie calej
-plytki; raporty nie uwzgledniaja opoznien wejscia/wyjscia.
-
-Raporty syntezy:
-
-- P=1: [utilization](./vivado_utilization_7020.rpt).
-- P=2: [utilization](./vivado_utilization_parallel2.rpt).
-
-Raporty timingu, sciezek krytycznych i zasobow po trasowaniu dla calego
-sweepu:
-
-| Okres | P=1 timing | P=1 sciezki | P=1 zasoby | P=2 timing | P=2 sciezki | P=2 zasoby |
-|---:|---|---|---|---|---|---|
-| 10 ns | [rpt](./vivado_timing_serial_10ns.rpt) | [rpt](./vivado_timing_serial_10ns_paths.rpt) | [rpt](./vivado_timing_serial_10ns_utilization.rpt) | [rpt](./vivado_timing_parallel2_10ns.rpt) | [rpt](./vivado_timing_parallel2_10ns_paths.rpt) | [rpt](./vivado_timing_parallel2_10ns_utilization.rpt) |
-| 29 ns | [rpt](./vivado_timing_serial_29ns.rpt) | [rpt](./vivado_timing_serial_29ns_paths.rpt) | [rpt](./vivado_timing_serial_29ns_utilization.rpt) | [rpt](./vivado_timing_parallel2_29ns.rpt) | [rpt](./vivado_timing_parallel2_29ns_paths.rpt) | [rpt](./vivado_timing_parallel2_29ns_utilization.rpt) |
-| 30 ns | [rpt](./vivado_timing_serial_30ns.rpt) | [rpt](./vivado_timing_serial_30ns_paths.rpt) | [rpt](./vivado_timing_serial_30ns_utilization.rpt) | [rpt](./vivado_timing_parallel2_30ns.rpt) | [rpt](./vivado_timing_parallel2_30ns_paths.rpt) | [rpt](./vivado_timing_parallel2_30ns_utilization.rpt) |
-| 35 ns | [rpt](./vivado_timing_serial_35ns.rpt) | [rpt](./vivado_timing_serial_35ns_paths.rpt) | [rpt](./vivado_timing_serial_35ns_utilization.rpt) | [rpt](./vivado_timing_parallel2_35ns.rpt) | [rpt](./vivado_timing_parallel2_35ns_paths.rpt) | [rpt](./vivado_timing_parallel2_35ns_utilization.rpt) |
-| 40 ns | [rpt](./vivado_timing_serial_40ns.rpt) | [rpt](./vivado_timing_serial_40ns_paths.rpt) | [rpt](./vivado_timing_serial_40ns_utilization.rpt) | [rpt](./vivado_timing_parallel2_40ns.rpt) | [rpt](./vivado_timing_parallel2_40ns_paths.rpt) | [rpt](./vivado_timing_parallel2_40ns_utilization.rpt) |
-| 45 ns | [rpt](./vivado_timing_serial_45ns.rpt) | [rpt](./vivado_timing_serial_45ns_paths.rpt) | [rpt](./vivado_timing_serial_45ns_utilization.rpt) | [rpt](./vivado_timing_parallel2_45ns.rpt) | [rpt](./vivado_timing_parallel2_45ns_paths.rpt) | [rpt](./vivado_timing_parallel2_45ns_utilization.rpt) |
 
 ## Aktualna walidacja RTL
 
