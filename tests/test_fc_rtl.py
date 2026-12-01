@@ -148,5 +148,10 @@ class Parallel2GeneratedRtlTests(GeneratedRtlTests):
     parallel_macs = 2
 
 
+class Parallel5GeneratedRtlTests(GeneratedRtlTests):
+    rtl_top = "mnist_fc_parallel5"
+    parallel_macs = 5
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

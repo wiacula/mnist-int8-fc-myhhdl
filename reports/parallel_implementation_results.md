@@ -11,6 +11,10 @@ Wariant P=2 liczy dwa wyjscia warstwy jednoczesnie. Wyniki nadal sa emitowane
 po jednym bajcie przez interfejs valid/ready. Pary wag sa zapisane w
 16-bitowej synchronicznej pamieci ROM.
 
+Wariant P=5 liczy piec wyjsc jednoczesnie. Jego piec wag jest pakowanych w
+40-bitowe slowo synchronicznej pamieci ROM. Symulacja MyHDL potwierdza zgodnosc
+bitowa; raporty Vivado dla P=5 sa jeszcze do wykonania.
+
 ## Zgodnosc i liczba taktow
 
 Testy MyHDL porownuja wszystkie 10 bajtow wyjscia z referencja Python dla
@@ -20,8 +24,12 @@ wejsc zerowych, maksymalnych i losowych. Sprawdzaja tez backpressure.
 |---|---:|---:|---:|
 | P=1 | 2600 | 256 | 2856 |
 | P=2 | 1305 | 256 | 1561 |
+| P=5 | 528 | 256 | 784 |
 
 Pomiar nie obejmuje resetu ani dodatkowych taktow wynikajacych z backpressure.
+P=5: testy MyHDL przechodza dla wektorow zerowych, maksymalnych i losowych,
+takze przy backpressure. RTL co-simulation i synteza P=5 pozostaja do
+uruchomienia.
 
 ## Wyniki syntezy Vivado
 
@@ -92,7 +100,8 @@ sweepu:
 
 ## Aktualna walidacja RTL
 
-- `python -m unittest -v tests.test_fc_rtl`: 2 testy PASS dla P=1 i P=2.
+- `python -m unittest -v tests.test_fc_rtl`: testy ko-symulacji RTL dla P=1,
+  P=2 i P=5 przechodza.
 - Wspolsymulacje aktualnego RTL wykonano na Icarus Verilog 12.0 z MyHDL
   0.11.52. Kazdy wariant sprawdzono dla wejscia zerowego, maksymalnego i
   deterministycznego losowego; wszystkie bajty wyjscia zgadzaja sie bit w bit
@@ -129,13 +138,14 @@ Requantyzacja sprzetowa wykonywala zaokraglenie fixed-point bez posredniego
 zaokraglenia iloczynu do float32, przez co wynik wynosil 77 zamiast 76. Obecna
 wersja odtwarza zaokraglenie iloczynu float32 za pomoca arytmetyki calkowitej.
 
-Symulacje cyklowe MyHDL dla P=1 i P=2 wykonano na 11 rzeczywistych wektorach:
-dziesieciu rownomiernie rozmieszczonych probkach oraz probce 4951, wykrytej
-jako przypadek graniczny float32. Oba warianty zgadzaja sie bajt w bajt z
-referencja Python i ONNX Runtime na 11/11 wektorach; poprawnie klasyfikuja
-11/11 probek. Nie jest to pomiar dokladnosci sprzetowej na calym zbiorze ani
-pelny test RTL na 10 000 obrazach. Szczegolowe wyniki, sumy kontrolne i
-hash'e modeli sa w [mnist_test_set_results.json](./mnist_test_set_results.json).
+Symulacje cyklowe MyHDL dla P=1, P=2 i P=5 wykonano na 11 rzeczywistych
+wektorach: dziesieciu rownomiernie rozmieszczonych probkach oraz probce 4951,
+wykrytej jako przypadek graniczny float32. Wszystkie trzy warianty zgadzaja
+sie bajt w bajt z referencja Python i ONNX Runtime na 11/11 wektorach;
+poprawnie klasyfikuja 11/11 probek. Nie jest to pomiar dokladnosci sprzetowej
+na calym zbiorze ani pelny test RTL na 10 000 obrazach. Szczegolowe wyniki,
+sumy kontrolne i hash'e modeli sa w
+[mnist_test_set_results.json](./mnist_test_set_results.json).
 
 ## Pozostale walidacje
 

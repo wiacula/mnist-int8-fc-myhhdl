@@ -303,13 +303,20 @@ def evaluate(
     if real_vectors:
         from tests.test_fc_mydhdl import _simulate_layer
 
-        for name, parallel in (("P=1", False), ("P=2", True)):
+        for name, parallel, parallel5 in (
+            ("P=1", False, False),
+            ("P=2", True, False),
+            ("P=5", False, True),
+        ):
             exact_onnx_count = 0
             exact_reference_count = 0
             correct_count = 0
             for _, features, expected_onnx, expected_reference, label in real_vectors:
                 actual, _ = _simulate_layer(
-                    features, hardware_constants, parallel=parallel
+                    features,
+                    hardware_constants,
+                    parallel=parallel,
+                    parallel5=parallel5,
                 )
                 exact_onnx_count += np.array_equal(actual, expected_onnx)
                 exact_reference_count += np.array_equal(actual, expected_reference)
@@ -382,7 +389,7 @@ def main() -> None:
         "--myhdl-samples",
         type=int,
         default=10,
-        help="also cycle-simulate this many real images on P=1 and P=2 (default: 10)",
+        help="also cycle-simulate this many real images on P=1, P=2, and P=5 (default: 10)",
     )
     parser.add_argument("--json-out", type=Path, help="write the summary to a JSON file")
     args = parser.parse_args()

@@ -56,23 +56,25 @@ The script downloads and checksum-validates the test data if it is not already
 cached. It evaluates the float and int8 ONNX models and the Python 256-to-10
 reference on all selected images. Float-model pixels are divided by 255; the
 int8 model receives pixel values from 0 to 255 with scale 1 and zero point 0.
-It also cycle-simulates MyHDL P=1 and P=2 on ten evenly spaced real examples
-and on examples that exercise float32 rounding edges or differ between the
-Python reference and ONNX Runtime. These simulations do not constitute a full
-RTL test on all 10,000 images.
+It can also cycle-simulate MyHDL P=1, P=2, and P=5 on ten evenly spaced real
+examples and on examples that exercise float32 rounding edges or differ
+between the Python reference and ONNX Runtime. These simulations do not
+constitute a full RTL test on all 10,000 images.
 
 On the complete test split, float and int8 top-1 accuracy are 98.90% and
 98.92%. The Python layer reference matches the int8 model byte-for-byte on all
 10,000 images. The requantizer now reproduces the model's float32 product
 rounding using integer logic. The evaluator also identifies and simulates the
-near-half rounding case at sample 4951; P=1 and P=2 both match ONNX Runtime on
-that sample and ten evenly spaced examples.
+near-half rounding case at sample 4951. MyHDL simulations of P=1, P=2, and P=5
+match the ONNX model and Python reference byte-for-byte on all 11 selected
+vectors (ten evenly spaced examples plus sample 4951). These cycle simulations
+are not a full hardware or RTL evaluation of all 10,000 images.
 
-Vivado synthesis and the routed timing sweep were rerun for the current RTL
-with the float32-compatible requantizer. Both designs meet the standard timing
+Vivado synthesis and the routed timing sweep were rerun for P=1 and P=2 with
+the float32-compatible requantizer. Both designs meet the standard timing
 closure criterion (WNS >= 0 ns, TNS = 0) at a 45 ns period (22.222 MHz); at
 40 ns (25 MHz), timing is not closed. The remaining slack at 45 ns is 1.108 ns
-for P=1 and 0.596 ns for P=2. See the
+for P=1 and 0.596 ns for P=2. P=5 has not yet been synthesized or routed. See the
 [timing and implementation results](reports/parallel_implementation_results.md).
 
 Generate Verilog with:
@@ -81,19 +83,21 @@ Generate Verilog with:
 python -m mnist_fc.convert_fc
 ```
 
-To generate the two-MAC implementation, which calculates an even/odd output
-pair in parallel, run:
+To generate the parallel implementations, which calculate several outputs
+simultaneously, run:
 
 ```bash
 python -m mnist_fc.convert_fc --parallel-macs 2
+python -m mnist_fc.convert_fc --parallel-macs 5
 ```
 
 The converter generates `build/mnist_fc_serial.v` by default, or
-`build/mnist_fc_parallel2.v` for the two-MAC version. The serial design uses
-`even_weight_memory.mem` and `odd_weight_memory.mem`; the parallel design packs
-each pair of output weights into `pair_weight_memory.mem`. Copy the relevant
-RTL and memory file(s) together when moving a design into Vivado. The
-synchronous ROMs are initialized with `$readmemh` and marked for block-RAM
+`build/mnist_fc_parallel2.v` or `build/mnist_fc_parallel5.v` for the parallel
+versions. The serial design uses `even_weight_memory.mem` and
+`odd_weight_memory.mem`; P=2 and P=5 pack output weights into
+`pair_weight_memory.mem` and `packed_weight_memory.mem`, respectively. Copy
+the relevant RTL and memory file(s) together when moving a design into Vivado.
+The synchronous ROMs are initialized with `$readmemh` and marked for block-RAM
 inference.
 
 The Vivado project for the serial P=1 design is
@@ -120,6 +124,13 @@ For the two-MAC version, pass its top-level module name as the third argument:
 ```bash
 vivado -mode batch -source scripts/vivado_synth.tcl \
   -tclargs build/mnist_fc_parallel2.v build/utilization_parallel2.rpt mnist_fc_parallel2
+```
+
+For P=5, use:
+
+```bash
+vivado -mode batch -source scripts/vivado_synth.tcl \
+  -tclargs build/mnist_fc_parallel5.v build/utilization_parallel5.rpt mnist_fc_parallel5
 ```
 
 For a routed timing analysis, provide a clock period in nanoseconds. The
@@ -149,7 +160,7 @@ sh scripts/run_rtl_tests.sh
 ```
 
 The co-simulation checks zero, maximum, and deterministic random input vectors
-against the Python reference for both implementations, and inserts output
+against the Python reference for all three variants, and inserts output
 backpressure to test the valid/ready handshake. On systems with Icarus and the
 MyHDL VPI module already installed, run it directly with
 `python -m unittest -v tests.test_fc_rtl`.

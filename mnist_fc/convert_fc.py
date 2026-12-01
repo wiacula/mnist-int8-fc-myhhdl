@@ -3,7 +3,7 @@ from pathlib import Path
 
 from myhdl import ResetSignal, Signal, intbv
 
-from .fc_mydhdl import HardwareConstants, fc_parallel2, fc_serial
+from .fc_mydhdl import HardwareConstants, fc_parallel2, fc_parallel5, fc_serial
 from .fc_reference import QuantizedFullyConnected
 
 
@@ -58,7 +58,7 @@ def main() -> None:
     parser.add_argument(
         "--parallel-macs",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 5),
         default=1,
         help="Number of output MAC units to generate",
     )
@@ -68,37 +68,41 @@ def main() -> None:
     layer = QuantizedFullyConnected.from_onnx(model_path)
     constants = HardwareConstants.from_layer(layer)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    if args.parallel_macs == 2:
-        memory_name = "pair_weight_memory"
-        paired_weights = tuple(
-            (
-                constants.weights[
-                    (output_index * 2) * constants.input_size + input_index
-                ]
-                & 0xFF
-            )
-            | (
+    if args.parallel_macs in (2, 5):
+        parallel_macs = args.parallel_macs
+        memory_name = (
+            "pair_weight_memory" if parallel_macs == 2 else "packed_weight_memory"
+        )
+        packed_weights = tuple(
+            sum(
                 (
                     constants.weights[
-                        (output_index * 2 + 1) * constants.input_size + input_index
+                        (group_index * parallel_macs + lane)
+                        * constants.input_size
+                        + input_index
                     ]
                     & 0xFF
                 )
-                << 8
+                << (lane * 8)
+                for lane in range(parallel_macs)
             )
-            for output_index in range(constants.output_size // 2)
+            for group_index in range(constants.output_size // parallel_macs)
             for input_index in range(constants.input_size)
         )
         _write_memory_file(
             args.output_dir / f"{memory_name}.mem",
-            paired_weights,
-            hex_digits=4,
+            packed_weights,
+            hex_digits=parallel_macs * 2,
         )
+        memory_depth = (
+            constants.output_size // parallel_macs
+        ) * constants.input_size
+        memory_width = parallel_macs * 8
         memory_specs = (
             (
                 memory_name,
-                f"reg [15:0]  {memory_name} "
-                f"[0:{(constants.output_size // 2) * constants.input_size}-1];",
+                f"reg [{memory_width - 1}:0]  {memory_name} "
+                f"[0:{memory_depth}-1];",
             ),
         )
     else:
@@ -139,6 +143,9 @@ def main() -> None:
     if args.parallel_macs == 2:
         dut_factory = fc_parallel2
         top_name = "mnist_fc_parallel2"
+    elif args.parallel_macs == 5:
+        dut_factory = fc_parallel5
+        top_name = "mnist_fc_parallel5"
     else:
         dut_factory = fc_serial
         top_name = "mnist_fc_serial"

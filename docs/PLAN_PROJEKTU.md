@@ -100,10 +100,12 @@ W pierwszej wersji używamy:
 
 ## Etap 7: Wersja równoległa
 
-Wybrać jeden wariant zgodny z wymaganiami:
+Zaimplementowano warianty rozwijane po wyjściach:
 
-- P jednostek MAC rozwiniętych po wyjściach, albo
-- rozwinięcie po wejściach z drzewem sumatorów.
+- P=2 MAC, liczące dwa wyjścia równolegle.
+- P=5 MAC, liczące pięć wyjść równolegle.
+
+Pozostaje wykonać syntezę i timing P=5 oraz porównać jego koszt z P=1 i P=2.
 
 Dla każdej liczby MAC-ów zmierzyć:
 
@@ -121,6 +123,8 @@ Przygotować tabelę:
 | Wersja | MAC | II | Taktów/obraz | LUT | DSP | BRAM | Zgodność |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Pojedynczy MAC | 1 | 1 | 2600 obliczeń + 256 wejść | TBD | TBD | TBD | PASS |
+| P=2 | 2 | 1 | 1305 obliczeń/emisji + 256 wejść | Zob. raport | Zob. raport | Zob. raport | PASS |
+| P=5 | 5 | 1 | 528 obliczeń/emisji + 256 wejść | TBD | TBD | TBD | PASS |
 
 Dodać wykresy lub krótki rozdział opisujący:
 
@@ -155,6 +159,15 @@ Dodać wykresy lub krótki rozdział opisujący:
   12.0 z MyHDL 0.11.52. Dla wejścia zerowego, maksymalnego i losowego wszystkie
   bajty wyjścia zgadzają się bit w bit z wzorcem Pythonowym; sprawdzono też
   zatrzymanie odbioru wyników.
+- Wariant P=5 został dodany w MyHDL. Testy obejmują wejścia zerowe,
+  maksymalne i losowe, backpressure oraz konwersję do RTL z 40-bitowym ROM-em
+  wag. Symulacja MyHDL i RTL co-simulation w Icarus potwierdzają zgodność
+  bitową; synteza i timing Vivado dla P=5 są do wykonania.
+- Oficjalny zbiór testowy MNIST `t10k` (10 000 obrazów) pobrano i
+  zweryfikowano sumami MD5. Referencja warstwy zgadza się bit w bit z modelem
+  int8 na wszystkich obrazach. Symulacje cyklowe MyHDL P=1, P=2 i P=5
+  zgadzają się z ONNX Runtime na 11 wybranych obrazach, w tym przypadku
+  granicznym zaokrąglenia float32.
 - Rejestr po requantyzacji wykorzystuje istniejący stan `REQUANTIZE`, więc
   liczba cykli na obraz się nie zmieniła.
 - Pierwszy raport Vivado pokazał, że pierwotny ROM wag był realizowany w LUT;
@@ -173,8 +186,10 @@ Dodać wykresy lub krótki rozdział opisujący:
 
 Następny krok:
 
-1. Sprawdzić wymagania prowadzącego dotyczące docelowego zegara, zapasu
-   timingowego, RTL testbenchu i wariantu równoległego.
-2. Przenieść aktualne źródła RTL i pliki `.mem` do projektu kursowego Vivado.
-3. Jeśli wymagany zegar lub zapas jest większy niż obecny wynik, optymalizować
-   ścieżkę z akumulatora do rejestru pośredniego requantyzacji i ponowić timing.
+1. Wykonać syntezę P=5; sprawdzić mapowanie ROM-u wag do BRAM oraz zapisać LUT,
+   FF, DSP i BRAM.
+2. Wykonać routed timing P=5 i uzupełnić porównanie zasobów, taktów i timingów
+   dla P=1, P=2 i P=5.
+3. Sprawdzić z prowadzącym wymagany zegar, zapas timingowy, testbench RTL i
+   zakres wariantów do prezentacji.
+4. Przygotować diagram blokowy/FSM, raport końcowy i prezentację.

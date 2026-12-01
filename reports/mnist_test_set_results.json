@@ -36,6 +36,13 @@
       "byte_exact_fc_reference_vectors": 11,
       "correct_predictions": 11,
       "top1_accuracy_percent": 100.0
+    },
+    "P=5": {
+      "real_mnist_vectors": 11,
+      "byte_exact_int8_model_vectors": 11,
+      "byte_exact_fc_reference_vectors": 11,
+      "correct_predictions": 11,
+      "top1_accuracy_percent": 100.0
     }
   },
   "float32_rounding_edge_indices": [

@@ -762,3 +762,377 @@ def fc_parallel2(
         write_input_memory,
         sequencer,
     )
+
+
+@block
+def _unpack_packed_weight(packed_weight, weight_value, high_bit: int, low_bit: int):
+    @always_comb
+    def unpack():
+        value = int(packed_weight[high_bit:low_bit])
+        if value >= 128:
+            value -= 256
+        weight_value.next = value
+
+    return unpack
+
+
+@block
+def _parallel5_lane_constants(
+    group_index,
+    mantissas: tuple[int, ...],
+    exponents: tuple[int, ...],
+    bias_offsets: tuple[int, ...],
+    mantissa,
+    exponent,
+    bias_offset,
+):
+    mantissa_memory = [Signal(intbv(value)[24:]) for value in mantissas]
+    exponent_memory = [
+        Signal(intbv(value, min=-64, max=1)) for value in exponents
+    ]
+    bias_offset_memory = [
+        Signal(intbv(value, min=-(1 << 47), max=(1 << 47)))
+        for value in bias_offsets
+    ]
+
+    @always_comb
+    def select_constants():
+        mantissa.next = mantissa_memory[group_index]
+        exponent.next = exponent_memory[group_index]
+        bias_offset.next = bias_offset_memory[group_index]
+
+    return select_constants
+
+
+@block
+def _parallel5_mac_lane(
+    clk,
+    reset,
+    clear_accumulator,
+    accumulate,
+    capture_matmul,
+    capture_output,
+    input_value,
+    weight_value,
+    matmul_scale_mantissa,
+    matmul_scale_exponent,
+    add_multiplier,
+    add_bias_offset,
+    matmul_output_zero_point,
+    output_zero_point,
+    output_register,
+):
+    input_value_extended = Signal(intbv(0, min=-(1 << 15), max=(1 << 15)))
+    weight_value_extended = Signal(intbv(0, min=-(1 << 15), max=(1 << 15)))
+    mac_product = Signal(intbv(0, min=-(1 << 15), max=(1 << 15)))
+    accumulator = Signal(intbv(0, min=ACCUMULATOR_MIN, max=ACCUMULATOR_MAX))
+    matmul_value = Signal(intbv(0)[8:])
+    matmul_value_stage = Signal(intbv(0)[8:])
+    matmul_value_extended = Signal(intbv(0, min=-(1 << 63), max=(1 << 63)))
+    add_centered_extended = Signal(intbv(0, min=-(1 << 63), max=(1 << 63)))
+    add_multiplier_extended = Signal(intbv(0, min=-(1 << 63), max=(1 << 63)))
+    add_offset_extended = Signal(intbv(0, min=-(1 << 63), max=(1 << 63)))
+    add_product = Signal(intbv(0, min=-(1 << 63), max=(1 << 63)))
+    output_quantized = Signal(intbv(0)[8:])
+    matmul_requantizer = float32_matmul_requantize(
+        accumulator,
+        matmul_scale_mantissa,
+        matmul_scale_exponent,
+        matmul_output_zero_point,
+        matmul_value,
+    )
+
+    @always_comb
+    def extend_mac_operands():
+        input_value_extended.next = input_value
+        weight_value_extended.next = weight_value
+
+    @always_comb
+    def multiply_mac():
+        mac_product.next = input_value_extended * weight_value_extended
+
+    @always_comb
+    def extend_matmul_value():
+        matmul_value_extended.next = matmul_value_stage
+
+    @always_comb
+    def center_matmul_value():
+        add_centered_extended.next = matmul_value_extended - matmul_output_zero_point
+
+    @always_comb
+    def extend_add_operands():
+        add_multiplier_extended.next = add_multiplier
+        add_offset_extended.next = add_bias_offset
+
+    @always_comb
+    def multiply_add():
+        add_product.next = (
+            add_centered_extended * add_multiplier_extended + add_offset_extended
+        )
+
+    @always_comb
+    def requantize_bias_add():
+        quotient = add_product >> FIXED_SHIFT
+        rounded = quotient
+        if add_product[FIXED_SHIFT:0] > FIXED_HALF or (
+            add_product[FIXED_SHIFT:0] == FIXED_HALF and (quotient & 1) != 0
+        ):
+            rounded = quotient + 1
+        quantized = rounded + output_zero_point
+        if quantized < 0:
+            output_quantized.next = 0
+        elif quantized > 255:
+            output_quantized.next = 255
+        else:
+            output_quantized.next = quantized
+
+    @always_seq(clk.posedge, reset=reset)
+    def lane_registers():
+        if reset:
+            accumulator.next = 0
+            matmul_value_stage.next = 0
+            output_register.next = 0
+        else:
+            if clear_accumulator:
+                accumulator.next = 0
+            elif accumulate:
+                accumulator.next = accumulator + mac_product
+            if capture_matmul:
+                matmul_value_stage.next = matmul_value
+            if capture_output:
+                output_register.next = output_quantized
+
+    return (
+        extend_mac_operands,
+        multiply_mac,
+        matmul_requantizer,
+        extend_matmul_value,
+        center_matmul_value,
+        extend_add_operands,
+        multiply_add,
+        requantize_bias_add,
+        lane_registers,
+    )
+
+
+@block
+def fc_parallel5(
+    clk,
+    reset,
+    input_data,
+    input_valid,
+    input_ready,
+    output_data,
+    output_valid,
+    output_ready,
+    weights: tuple[int, ...],
+    matmul_scale_mantissas: tuple[int, ...],
+    matmul_scale_exponents: tuple[int, ...],
+    add_multiplier: int,
+    add_bias_offsets: tuple[int, ...],
+    matmul_output_zero_point: int,
+    output_zero_point: int,
+    input_size: int,
+    output_size: int,
+):
+    parallel_macs = 5
+    if output_size % parallel_macs:
+        raise ValueError("The five-MAC design requires an output size divisible by 5")
+
+    states = enum("LOAD", "MAC", "MAC_FLUSH", "REQUANTIZE", "ADD_BIAS", "OUTPUT")
+    state = Signal(states.LOAD)
+    group_count = output_size // parallel_macs
+    input_memory = [
+        Signal(intbv(0, min=-256, max=256)) for _ in range(input_size)
+    ]
+    weight_memory_depth = group_count * input_size
+    packed_weight_memory = [
+        Signal(
+            intbv(
+                sum(
+                    (weights[(group * parallel_macs + lane) * input_size + index] & 0xFF)
+                    << (lane * 8)
+                    for lane in range(parallel_macs)
+                ),
+                min=0,
+                max=1 << (parallel_macs * 8),
+            )
+        )
+        for group in range(group_count)
+        for index in range(input_size)
+    ]
+    input_load_index = Signal(intbv(0, min=0, max=input_size))
+    input_index = Signal(intbv(0, min=0, max=input_size))
+    group_index = Signal(intbv(0, min=0, max=group_count))
+    output_phase = Signal(intbv(0, min=0, max=parallel_macs))
+    weight_bank_address = Signal(intbv(0, min=0, max=weight_memory_depth))
+    input_value = Signal(intbv(0, min=-256, max=256))
+    packed_weight_value = Signal(intbv(0)[parallel_macs * 8:])
+    mac_primed = Signal(bool(0))
+    clear_accumulator = Signal(bool(0))
+    accumulate = Signal(bool(0))
+    capture_matmul = Signal(bool(0))
+    capture_output = Signal(bool(0))
+    output_registers = [
+        Signal(intbv(0)[8:]) for _ in range(parallel_macs)
+    ]
+    lane_weight_values = [
+        Signal(intbv(0, min=-128, max=128)) for _ in range(parallel_macs)
+    ]
+    lane_mantissas = [Signal(intbv(0)[24:]) for _ in range(parallel_macs)]
+    lane_exponents = [
+        Signal(intbv(0, min=-64, max=1)) for _ in range(parallel_macs)
+    ]
+    lane_bias_offsets = [
+        Signal(intbv(0, min=-(1 << 47), max=(1 << 47)))
+        for _ in range(parallel_macs)
+    ]
+    lane_blocks = []
+    for lane in range(parallel_macs):
+        first_output = lane
+        lane_blocks.append(
+            _unpack_packed_weight(
+                packed_weight_value,
+                lane_weight_values[lane],
+                (lane + 1) * 8,
+                lane * 8,
+            )
+        )
+        lane_blocks.append(
+            _parallel5_lane_constants(
+                group_index,
+                tuple(
+                    matmul_scale_mantissas[group * parallel_macs + first_output]
+                    for group in range(group_count)
+                ),
+                tuple(
+                    matmul_scale_exponents[group * parallel_macs + first_output]
+                    for group in range(group_count)
+                ),
+                tuple(
+                    add_bias_offsets[group * parallel_macs + first_output]
+                    for group in range(group_count)
+                ),
+                lane_mantissas[lane],
+                lane_exponents[lane],
+                lane_bias_offsets[lane],
+            )
+        )
+        lane_blocks.append(
+            _parallel5_mac_lane(
+                clk,
+                reset,
+                clear_accumulator,
+                accumulate,
+                capture_matmul,
+                capture_output,
+                input_value,
+                lane_weight_values[lane],
+                lane_mantissas[lane],
+                lane_exponents[lane],
+                add_multiplier,
+                lane_bias_offsets[lane],
+                matmul_output_zero_point,
+                output_zero_point,
+                output_registers[lane],
+            )
+        )
+
+    @always_comb
+    def control_outputs():
+        input_ready.next = state == states.LOAD and not reset
+        output_valid.next = state == states.OUTPUT and not reset
+        if output_phase == 0:
+            output_data.next = output_registers[0]
+        elif output_phase == 1:
+            output_data.next = output_registers[1]
+        elif output_phase == 2:
+            output_data.next = output_registers[2]
+        elif output_phase == 3:
+            output_data.next = output_registers[3]
+        else:
+            output_data.next = output_registers[4]
+        accumulate.next = (
+            state == states.MAC and mac_primed
+        ) or state == states.MAC_FLUSH
+        capture_matmul.next = state == states.REQUANTIZE
+        capture_output.next = state == states.ADD_BIAS
+
+    @always(clk.posedge)
+    def read_memories():
+        input_value.next = input_memory[input_index]
+        packed_weight_value.next = packed_weight_memory[weight_bank_address]
+
+    @always_comb
+    def read_weight():
+        weight_bank_address.next = group_index * input_size + input_index
+
+    @always(clk.posedge)
+    def write_input_memory():
+        if not reset and state == states.LOAD and input_valid:
+            input_memory[input_load_index].next = input_data
+
+    @always_seq(clk.posedge, reset=reset)
+    def sequencer():
+        if reset:
+            state.next = states.LOAD
+            input_load_index.next = 0
+            input_index.next = 0
+            group_index.next = 0
+            output_phase.next = 0
+            mac_primed.next = False
+            clear_accumulator.next = False
+        elif state == states.LOAD:
+            clear_accumulator.next = False
+            if input_valid:
+                if input_load_index == input_size - 1:
+                    input_load_index.next = 0
+                    input_index.next = 0
+                    group_index.next = 0
+                    output_phase.next = 0
+                    mac_primed.next = False
+                    clear_accumulator.next = True
+                    state.next = states.MAC
+                else:
+                    input_load_index.next = input_load_index + 1
+        elif state == states.MAC:
+            if not mac_primed:
+                mac_primed.next = True
+                input_index.next = 1
+                clear_accumulator.next = False
+            else:
+                if input_index == input_size - 1:
+                    state.next = states.MAC_FLUSH
+                else:
+                    input_index.next = input_index + 1
+        elif state == states.MAC_FLUSH:
+            mac_primed.next = False
+            state.next = states.REQUANTIZE
+        elif state == states.REQUANTIZE:
+            state.next = states.ADD_BIAS
+        elif state == states.ADD_BIAS:
+            state.next = states.OUTPUT
+        elif state == states.OUTPUT:
+            if output_ready:
+                if output_phase == parallel_macs - 1:
+                    output_phase.next = 0
+                    if group_index == group_count - 1:
+                        input_load_index.next = 0
+                        group_index.next = 0
+                        state.next = states.LOAD
+                    else:
+                        group_index.next = group_index + 1
+                        input_index.next = 0
+                        mac_primed.next = False
+                        clear_accumulator.next = True
+                        state.next = states.MAC
+                else:
+                    output_phase.next = output_phase + 1
+
+    return tuple(lane_blocks) + (
+        control_outputs,
+        read_memories,
+        read_weight,
+        write_input_memory,
+        sequencer,
+    )

@@ -18,6 +18,7 @@ from mnist_fc.fc_mydhdl import (
     FIXED_SHIFT,
     HardwareConstants,
     fc_parallel2,
+    fc_parallel5,
     fc_serial,
     float32_matmul_requantize,
 )
@@ -33,6 +34,7 @@ def _simulate_layer(
     constants: HardwareConstants,
     parallel: bool = False,
     stall_outputs: bool = False,
+    parallel5: bool = False,
 ) -> tuple[list[int], int]:
     outputs: list[int] = []
     elapsed_cycles = [0]
@@ -45,7 +47,7 @@ def _simulate_layer(
     output_valid = Signal(bool(0))
     output_ready = Signal(bool(not stall_outputs))
 
-    dut_factory = fc_parallel2 if parallel else fc_serial
+    dut_factory = fc_parallel5 if parallel5 else fc_parallel2 if parallel else fc_serial
     dut = dut_factory(
         clk,
         reset,
@@ -189,6 +191,41 @@ class MyHDLFullyConnectedTests(unittest.TestCase):
             self.constants,
             parallel=True,
             stall_outputs=True,
+        )
+        np.testing.assert_array_equal(outputs, self.layer.run(activations))
+
+    def test_parallel5_matches_reference_with_reduced_compute_cycles(self) -> None:
+        vectors = [
+            np.zeros(self.layer.input_size, dtype=np.uint8),
+            np.full(self.layer.input_size, 255, dtype=np.uint8),
+            np.random.default_rng(2027).integers(
+                0, 256, size=self.layer.input_size, dtype=np.uint8
+            ),
+        ]
+        for index, activations in enumerate(vectors):
+            with self.subTest(vector=index):
+                outputs, cycles = _simulate_layer(
+                    activations,
+                    self.constants,
+                    parallel5=True,
+                )
+                np.testing.assert_array_equal(outputs, self.layer.run(activations))
+                if index == 0:
+                    self.assertEqual(
+                        cycles,
+                        (self.layer.output_size // 5) * 264,
+                    )
+
+    def test_parallel5_holds_output_during_backpressure(self) -> None:
+        activations = np.random.default_rng(43).integers(
+            0, 256, size=self.layer.input_size, dtype=np.uint8
+        )
+        outputs, _ = _simulate_layer(
+            activations,
+            self.constants,
+            parallel=True,
+            stall_outputs=True,
+            parallel5=True,
         )
         np.testing.assert_array_equal(outputs, self.layer.run(activations))
 
@@ -413,6 +450,43 @@ class MyHDLFullyConnectedTests(unittest.TestCase):
         )
         self.assertEqual(len(memory_lines), self.layer.input_size * 5)
         self.assertTrue(all(len(line) == 4 for line in memory_lines))
+
+    def test_parallel5_converter_writes_packed_block_rom(self) -> None:
+        from mnist_fc.convert_fc import main
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as output_dir:
+            with patch(
+                "sys.argv",
+                [
+                    "convert_fc.py",
+                    "--parallel-macs",
+                    "5",
+                    "--output-dir",
+                    output_dir,
+                ],
+            ):
+                main()
+            rtl = (Path(output_dir) / "mnist_fc_parallel5.v").read_text()
+            memory_lines = (
+                Path(output_dir) / "packed_weight_memory.mem"
+            ).read_text().splitlines()
+
+        self.assertIn(
+            '(* rom_style = "block", ram_style = "block" *)\n'
+            'reg [39:0]  packed_weight_memory [0:512-1];',
+            rtl,
+        )
+        self.assertIn(
+            '$readmemh("packed_weight_memory.mem", packed_weight_memory);',
+            rtl,
+        )
+        self.assertEqual(
+            len(memory_lines),
+            (self.layer.output_size // 5) * self.layer.input_size,
+        )
+        self.assertTrue(all(len(line) == 10 for line in memory_lines))
+
 
 
 if __name__ == "__main__":
